@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>移动端 3D 木盒生成器</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+
+    <style>
+        /* 移动端友好 CSS */
+        body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; background-color: #f0f2f5; color: #333; }
+        .container { display: flex; flex-direction: column; height: 100vh; width: 100vw; }
+        
+        /* 3D 渲染区域 */
+        .three-d-area { height: 40vh; width: 100%; position: relative; background-color: #fff; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        #canvas-container { width: 100%; height: 100%; }
+        
+        /* 控制面板区域 */
+        .controls-area {
+            height: 60vh;
+            padding: 10px;
+            overflow-y: auto;
+            box-sizing: border-box;
+            background-color: #ffffff;
+        }
+        .control-group {
+            border: 1px solid #ddd;
+            padding: 10px;
+            margin-bottom: 10px;
+            border-radius: 8px;
+            background-color: #f7f7f7;
+        }
+        .control-group h4 { margin-top: 0; color: #007bff; font-size: 1.1em; }
+        label { display: block; margin-bottom: 3px; font-weight: 500; font-size: 0.9em; }
+        input[type="number"] {
+            width: 100%;
+            padding: 6px;
+            margin-bottom: 5px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+
+        /* 导出按钮 */
+        #export-pdf-button {
+            width: 95%;
+            padding: 12px;
+            margin: 10px auto;
+            display: block;
+            background-color: #28a745;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 1.1em;
+            cursor: pointer;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            transition: background-color 0.3s;
+        }
+        #export-pdf-button:active { background-color: #1e7e34; }
+        
+        /* 电脑大屏优化 (可选) */
+        @media (min-width: 600px) {
+            .container { flex-direction: row; }
+            .three-d-area { height: 100vh; width: 60%; order: 2; }
+            .controls-area { height: 100vh; width: 40%; order: 1; padding: 20px; }
+            #export-pdf-button { width: 90%; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+
+    <div class="three-d-area" id="render-area">
+        <div id="canvas-container"></div>
+    </div>
+
+    <div class="controls-area">
+        <h3 style="text-align: center; color: #333;">📏 木盒尺寸输入 (mm)</h3>
+        
+        <button id="export-pdf-button" onclick="exportToPDF()">生成 PDF 加工图纸</button>
+
+        <div class="control-group" data-board-name="底板" id="board-0">
+            <h4>1. 底板 (Bottom)</h4>
+            <label for="L-0">长 (L):</label><input type="number" id="L-0" data-board-id="0" value="200" min="1">
+            <label for="W-0">宽 (W):</label><input type="number" id="W-0" data-board-id="0" value="100" min="1">
+            <label for="T-0">厚 (T):</label><input type="number" id="T-0" data-board-id="0" value="10" min="1">
+        </div>
+
+        <div class="control-group" data-board-name="顶板" id="board-1">
+            <h4>2. 顶板 (Top)</h4>
+            <label for="L-1">长 (L):</label><input type="number" id="L-1" data-board-id="1" value="200" min="1">
+            <label for="W-1">宽 (W):</label><input type="number" id="W-1" data-board-id="1" value="100" min="1">
+            <label for="T-1">厚 (T):</label><input type="number" id="T-1" data-board-id="1" value="10" min="1">
+        </div>
+        
+        <div class="control-group" data-board-name="前面板" id="board-2">
+            <h4>3. 前面板 (Front)</h4>
+            <label for="L-2">长 (L):</label><input type="number" id="L-2" data-board-id="2" value="200" min="1">
+            <label for="W-2">高 (H):</label><input type="number" id="W-2" data-board-id="2" value="50" min="1">
+            <label for="T-2">厚 (T):</label><input type="number" id="T-2" data-board-id="2" value="10" min="1">
+        </div>
+
+        <div class="control-group" data-board-name="背板" id="board-3">
+            <h4>4. 背板 (Back)</h4>
+            <label for="L-3">长 (L):</label><input type="number" id="L-3" data-board-id="3" value="200" min="1">
+            <label for="W-3">高 (H):</label><input type="number" id="W-3" data-board-id="3" value="50" min="1">
+            <label for="T-3">厚 (T):</label><input type="number" id="T-3" data-board-id="3" value="10" min="1">
+        </div>
+
+        <div class="control-group" data-board-name="左侧板" id="board-4">
+            <h4>5. 左侧板 (Left)</h4>
+            <label for="L-4">长 (L):</label><input type="number" id="L-4" data-board-id="4" value="80" min="1">
+            <label for="W-4">高 (H):</label><input type="number" id="W-4" data-board-id="4" value="50" min="1">
+            <label for="T-4">厚 (T):</label><input type="number" id="T-4" data-board-id="4" value="10" min="1">
+        </div>
+
+        <div class="control-group" data-board-name="右侧板" id="board-5">
+            <h4>6. 右侧板 (Right)</h4>
+            <label for="L-5">长 (L):</label><input type="number" id="L-5" data-board-id="5" value="80" min="1">
+            <label for="W-5">高 (H):</label><input type="number" id="W-5" data-board-id="5" value="50" min="1">
+            <label for="T-5">厚 (T):</label><input type="number" id="T-5" data-board-id="5" value="10" min="1">
+        </div>
+
+    </div>
+
+</div>
+
+<script>
+    // --- Three.js 初始化 ---
+    let scene, camera, renderer, controls;
+    const boards = []; 
+    const woodMaterial = new THREE.MeshPhongMaterial({ color: 0xA0522D, shininess: 30 }); // 纯色木棕色
+
+    function init() {
+        const container = document.getElementById('canvas-container');
+        
+        // 1. 场景
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xf5f5f5); // 浅背景
+        
+        // 2. 摄像机
+        camera = new THREE.PerspectiveCamera(75, container.clientWidth / container.clientHeight, 1, 1000);
+        camera.position.set(200, 150, 250); 
+        
+        // 3. 渲染器
+        renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); // preserveDrawingBuffer 用于截图
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        container.appendChild(renderer.domElement);
+        
+        // 4. 灯光
+        scene.add(new THREE.AmbientLight(0x666666));
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        directionalLight.position.set(200, 300, 400);
+        scene.add(directionalLight);
+
+        // 5. 轨道控制器 (支持触摸和鼠标操作)
+        controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true; // 启用阻尼
+        controls.dampingFactor = 0.05;
+
+        // 6. 初始化 6 个木板
+        for (let i = 0; i < 6; i++) {
+            const geometry = new THREE.BoxGeometry(1, 1, 1);
+            const boardMesh = new THREE.Mesh(geometry, woodMaterial.clone());
+            boards.push(boardMesh);
+            scene.add(boardMesh);
+        }
+        
+        // 7. 绑定输入事件
+        document.querySelectorAll('input[type="number"]').forEach(input => {
+            input.addEventListener('input', updateBoard);
+        });
+
+        updateBoard(); 
+        animate();
+    }
+
+    // --- 获取并规范化尺寸数据 ---
+    function getBoardDimensions() {
+        const dimensions = [];
+        for (let i = 0; i < 6; i++) {
+            const L = parseFloat(document.getElementById(`L-${i}`).value) || 1;
+            const W = parseFloat(document.getElementById(`W-${i}`).value) || 1;
+            const T = parseFloat(document.getElementById(`T-${i}`).value) || 1;
+            dimensions.push({ L, W, T, name: document.getElementById(`board-${i}`).getAttribute('data-board-name') });
+        }
+        return dimensions;
+    }
+
+    // --- 实时更新木板函数 ---
+    function updateBoard() {
+        const dims = getBoardDimensions();
+        const [D_bottom, D_top, D_front, D_back, D_left, D_right] = dims;
+
+        // 核心尺寸：底板厚度 (BT), 前板高度 (WH), 侧板厚度 (LT)
+        const BT = D_bottom.T;
+        const WH = D_front.W; // 箱体内部高度
+
+        // 设置所有木板的几何体和位置
+        boards.forEach((board, index) => {
+            const { L, W, T } = dims[index];
+            
+            board.geometry.dispose();
+            
+            let newGeometry, newPosition;
+
+            // 核心逻辑：创建几何体 (L, W, T) 和定位
+            switch (index) {
+                case 0: // 底板 (Bottom): L x T x W (X, Y, Z)
+                    newGeometry = new THREE.BoxGeometry(L, T, W);
+                    newPosition = new THREE.Vector3(0, T / 2, 0);
+                    break;
+                case 1: // 顶板 (Top): L x T x W (X, Y, Z)
+                    newGeometry = new THREE.BoxGeometry(L, T, W);
+                    // 高度 = 底板厚度 + 侧板高度 + 侧板厚度 (这里假设顶板盖在侧板顶部)
+                    newPosition = new THREE.Vector3(0, BT + WH + T / 2, 0); 
+                    break;
+                case 2: // 前面板 (Front): L x H x T (X, Y, Z)
+                    newGeometry = new THREE.BoxGeometry(L, W, T);
+                    newPosition = new THREE.Vector3(0, BT + W / 2, -D_bottom.W / 2 + T / 2);
+                    break;
+                case 3: // 背板 (Back): L x H x T (X, Y, Z)
+                    newGeometry = new THREE.BoxGeometry(L, W, T);
+                    newPosition = new THREE.Vector3(0, BT + W / 2, D_bottom.W / 2 - T / 2);
+                    break;
+                case 4: // 左侧板 (Left): T x H x L (X, Y, Z)
+                    newGeometry = new THREE.BoxGeometry(T, W, L); 
+                    newPosition = new THREE.Vector3(-D_bottom.L / 2 + T / 2, BT + W / 2, 0);
+                    break;
+                case 5: // 右侧板 (Right): T x H x L (X, Y, Z)
+                    newGeometry = new THREE.BoxGeometry(T, W, L); 
+                    newPosition = new THREE.Vector3(D_bottom.L / 2 - T / 2, BT + W / 2, 0);
+                    break;
+                default: return;
+            }
+            
+            board.geometry = newGeometry;
+            board.position.copy(newPosition);
+        });
+
+        // 调整摄像机位置和焦点
+        const maxDim = Math.max(D_bottom.L, D_bottom.W, WH) * 1.5;
+        camera.position.set(maxDim, maxDim, maxDim);
+        camera.lookAt(0, (BT + WH) / 2, 0);
+        controls.target.set(0, (BT + WH) / 2, 0);
+    }
+
+    // --- 动画循环 ---
+    function animate() {
+        requestAnimationFrame(animate);
+        controls.update(); // 更新控制器
+        renderer.render(scene, camera);
+    }
+
+    // --- 窗口大小变化处理 ---
+    window.addEventListener('resize', onWindowResize, false);
+    
+    function onWindowResize() {
+        const container = document.getElementById('canvas-container');
+        camera.aspect = container.clientWidth / container.clientHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(container.clientWidth, container.clientHeight);
+    }
+    
+    // --- PDF 导出功能 ---
+    function exportToPDF() {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF();
+        const dimensions = getBoardDimensions();
+        const renderArea = document.getElementById('render-area');
+        
+        // 禁用按钮防止重复点击
+        const button = document.getElementById('export-pdf-button');
+        button.disabled = true;
+        button.textContent = '正在生成...';
+        
+        // 1. 捕获 3D 视图 (Canvas) 为图像
+        html2canvas(renderArea, {
+            useCORS: true, 
+            logging: false,
+            scale: 2 // 提高分辨率
+        }).then(canvas => {
+            const imgData = canvas.toDataURL('image/png');
+            let yOffset = 10;
+            const pageWidth = doc.internal.pageSize.getWidth();
+            const margin = 10;
+            
+            // 标题
+            doc.setFontSize(18);
+            doc.text("木盒加工图纸与尺寸列表", pageWidth / 2, yOffset, { align: 'center' });
+            yOffset += 10;
+
+            // 2. 添加 3D 视图
+            const imgWidth = pageWidth - 2 * margin;
+            const imgHeight = (canvas.height * imgWidth) / canvas.width;
+            doc.addImage(imgData, 'PNG', margin, yOffset, imgWidth, imgHeight);
+            yOffset += imgHeight + 10;
+            
+            // 检查是否需要换页
+            if (yOffset > doc.internal.pageSize.getHeight() - 40) {
+                doc.addPage();
+                yOffset = 10;
+            }
+
+            // 3. 添加尺寸列表
+            doc.setFontSize(14);
+            doc.text("组件尺寸明细 (单位: mm)", margin, yOffset);
+            yOffset += 8;
+
+            doc.setFontSize(10);
+            const tableHeaders = ["组件名称", "长 (L)", "宽/高 (W/H)", "厚 (T)"];
+            const tableRows = dimensions.map(d => [d.name, d.L.toFixed(0), d.W.toFixed(0), d.T.toFixed(0)]);
+
+            doc.autoTable({
+                startY: yOffset,
+                head: [tableHeaders],
+                body: tableRows,
+                theme: 'grid',
+                margin: { left: margin, right: margin },
+                styles: { fontSize: 10, cellPadding: 2, halign: 'center' },
+                headStyles: { fillColor: [40, 167, 69] }
+            });
+
+            // 4. 导出 PDF 文件
+            doc.save('木盒_加工图纸.pdf');
+
+            // 恢复按钮状态
+            button.disabled = false;
+            button.textContent = '生成 PDF 加工图纸';
+        }).catch(error => {
+            console.error('PDF 导出失败:', error);
+            alert('PDF 导出失败。请检查控制台了解详情。');
+            button.disabled = false;
+            button.textContent = '生成 PDF 加工图纸';
+        });
+    }
+
+    // 启动 Three.js
+    init();
+</script>
+
+</body>
+</html>
